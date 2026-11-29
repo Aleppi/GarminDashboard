@@ -2734,16 +2734,17 @@ def build_training_plan(plan: Optional[dict], activities: list[dict], client=Non
     if not any(week_start <= d <= week_end for d, _ in dated_sessions):
         # Nothing due this calendar week — rather than showing an empty,
         # explanation-free panel (e.g. right after pushing a block that
-        # starts next week, or once this week's block is fully done and the
-        # next one hasn't been pushed yet), jump to whichever week actually
-        # HAS planned sessions, closest to today, preferring the future on
-        # a tie (a block that just ended is less useful to land on than the
-        # next upcoming one).
-        if dated_sessions:
-            nearest_date = min((d for d, _ in dated_sessions), key=lambda d: (abs((d - today).days), d < today))
-            week_start = nearest_date - timedelta(days=nearest_date.weekday())
-            week_end = week_start + timedelta(days=6)
-            is_current_week = False
+        # starts next week), jump to the nearest upcoming week that HAS
+        # planned sessions. If the plan has nothing left in the future (the
+        # block is done and no new plan has been pushed), there's no plan to
+        # show: hide the panel rather than dwelling on a finished block.
+        future_dates = [d for d, _ in dated_sessions if d > week_end]
+        if not future_dates:
+            return None
+        nearest_date = min(future_dates)
+        week_start = nearest_date - timedelta(days=nearest_date.weekday())
+        week_end = week_start + timedelta(days=6)
+        is_current_week = False
 
     # Completed activities this week, bucketed by kind then date — first
     # (most recent, since Garmin returns activities newest-first) activity

@@ -1894,7 +1894,8 @@
     swimming: CAL_SVG_OPEN + '<path d="M2 6 Q4 4.5 6 6 T10 6 T14 6" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/><path d="M2 10 Q4 8.5 6 10 T10 10 T14 10" stroke="currentColor" stroke-width="1.2" fill="none" stroke-linecap="round"/></svg>',
     walking: CAL_SVG_OPEN + '<ellipse cx="5" cy="5" rx="1.4" ry="2.2" fill="currentColor"/><ellipse cx="10" cy="11" rx="1.4" ry="2.2" fill="currentColor"/></svg>',
     hiking: CAL_SVG_OPEN + '<path d="M2 13 L6 6 L8.5 10 L10 7.5 L14 13 Z" fill="currentColor"/></svg>',
-    skiing: CAL_SVG_OPEN + '<path d="M3 13 L6 5 Q6.6 3.3 8 4" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/><path d="M9 13 L12 5 Q12.6 3.3 14 4" stroke="currentColor" stroke-width="1.3" fill="none" stroke-linecap="round"/></svg>',
+    // Downhill skier: head, crouched body, pole, ski with an upturned tip.
+    skiing: CAL_SVG_OPEN + '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 9.6 L13.4 13.8 L14.6 13.2" stroke-width="1.2"/><path d="M7.2 12 L8.8 9.4 L5.6 7.6 L9 5" stroke-width="1.3"/><path d="M8.4 5.6 L10.8 7.6" stroke-width="1.2"/><path d="M10.8 7.6 L12.8 12.6" stroke-width="0.9"/></g><circle cx="10.3" cy="2.9" r="1.5" fill="currentColor"/></svg>',
     multisport: CAL_SVG_OPEN + '<path d="M8 2 L14 13 L2 13 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
     other: CAL_SVG_OPEN + '<circle cx="8" cy="8" r="2.5" fill="currentColor"/></svg>',
   };
