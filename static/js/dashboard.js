@@ -1896,6 +1896,8 @@
     hiking: CAL_SVG_OPEN + '<path d="M2 13 L6 6 L8.5 10 L10 7.5 L14 13 Z" fill="currentColor"/></svg>',
     // Downhill skier: head, crouched body, pole, ski with an upturned tip.
     skiing: CAL_SVG_OPEN + '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 9.6 L13.4 13.8 L14.6 13.2" stroke-width="1.2"/><path d="M7.2 12 L8.8 9.4 L5.6 7.6 L9 5" stroke-width="1.3"/><path d="M8.4 5.6 L10.8 7.6" stroke-width="1.2"/><path d="M10.8 7.6 L12.8 12.6" stroke-width="0.9"/></g><circle cx="10.3" cy="2.9" r="1.5" fill="currentColor"/></svg>',
+    // Backcountry skier skinning uphill: upright, backpack, planted pole.
+    backcountry: CAL_SVG_OPEN + '<g fill="none" stroke="currentColor" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 13.8 L13.2 10.2 L14.2 9" stroke-width="1.2"/><path d="M5.4 12.5 L7.6 7.8 L9.2 9.8 L8.7 11.8 M7.6 7.8 L8.6 4.4" stroke-width="1.3"/><path d="M8.4 5 L10.6 6.8" stroke-width="1.1"/><path d="M10.6 6.8 L11.8 10.6" stroke-width="0.9"/></g><rect x="5.6" y="4" width="2.1" height="3.4" rx="0.6" fill="currentColor"/><circle cx="9.5" cy="2.5" r="1.45" fill="currentColor"/></svg>',
     multisport: CAL_SVG_OPEN + '<path d="M8 2 L14 13 L2 13 Z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>',
     other: CAL_SVG_OPEN + '<circle cx="8" cy="8" r="2.5" fill="currentColor"/></svg>',
   };
@@ -1916,6 +1918,7 @@
     if (t.includes('swim')) return 'swimming';
     if (t.includes('walk')) return 'walking';
     if (t.includes('hik') || t.includes('mountaineer')) return 'hiking';
+    if (t.includes('backcountry')) return 'backcountry';
     if (t.includes('ski')) return 'skiing';
     if (t === 'multi_sport') return 'multisport';
     return 'other';
@@ -2219,6 +2222,7 @@
     if (s.includes('run')) return 'running';
     if (s.includes('cycl') || s.includes('bik') || s.includes('ride')) return 'cycling';
     if (s.includes('swim')) return 'swimming';
+    if (s.includes('backcountry')) return 'backcountry';
     if (s.includes('ski')) return 'skiing';
     if (s.includes('hik')) return 'hiking';
     return 'other';
