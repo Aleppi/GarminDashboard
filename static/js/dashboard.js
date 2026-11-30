@@ -2710,11 +2710,21 @@
     const btn = $('refreshBtn');
     btn.disabled = true;
     btn.classList.add('spinning');
-    return fetch('/api/dashboard' + (force ? '?force=true' : ''))
+    // A request caught in a dropped tunnel connection can otherwise hang
+    // forever, and since loadInFlight blocks every later poll, the page
+    // would sit on "Loading…" until reloaded. Abort it so the next poll retries.
+    const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = ctrl ? setTimeout(() => ctrl.abort(), 90 * 1000) : null;
+    return fetch('/api/dashboard' + (force ? '?force=true' : ''), ctrl ? { signal: ctrl.signal } : undefined)
       .then((r) => r.json())
       .then((data) => { render(data); })
-      .catch((err) => { renderError('Network error talking to the dashboard server: ' + err); })
+      .catch((err) => {
+        renderError(err && err.name === 'AbortError'
+          ? 'The dashboard server took too long to answer — retrying automatically.'
+          : 'Network error talking to the dashboard server: ' + err);
+      })
       .finally(() => {
+        clearTimeout(timer);
         btn.disabled = false;
         btn.classList.remove('spinning');
         loadInFlight = false;
