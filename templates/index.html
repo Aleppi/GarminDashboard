@@ -195,9 +195,36 @@
           <div class="v" id="batteryVal">—</div><div class="l">Body Battery<span class="expand-caret" aria-hidden="true">▾</span></div><div class="d" id="batteryDetail"></div>
           <div class="ms-detail" id="batteryChart" hidden></div>
         </div>
+        <!-- Removed by the page when the account has never logged a weight. -->
+        <div class="mini-stat ms-box" id="weightBox" data-vital="weight" role="button" tabindex="0" aria-expanded="false" aria-controls="weightChart">
+          <div class="v" id="weightVal">—</div><div class="l">Weight<span class="expand-caret" aria-hidden="true">▾</span></div><div class="d" id="weightDetail"></div>
+          <div class="ms-detail" id="weightChart" hidden></div>
+        </div>
       </div>
 
       <div class="gap-callout" id="gapCallout" style="display:none;"></div>
+    </section>
+  </div>
+
+  <!-- RACE-DAY FORM + INTENSITY BALANCE -->
+  <div class="panels-grid form-grid">
+    <section class="panel race-form" id="raceFormPanel" hidden>
+      <h2>Race-Day Form <span class="tag" id="raceFormTag"></span></h2>
+      <div class="stat-grid three">
+        <div class="stat-tile"><div class="v gold" id="rfCtl">—</div><div class="l">CTL<span class="help-mark" tabindex="0" data-tooltip="Projected chronic load on race morning. Fitness: it falls slowly as you taper.">?</span></div><div class="d" id="rfCtlNow"></div></div>
+        <div class="stat-tile"><div class="v" id="rfAtl">—</div><div class="l">ATL<span class="help-mark" tabindex="0" data-tooltip="Projected acute load on race morning. Fatigue: it drops within days of easing off.">?</span></div><div class="d" id="rfAtlNow"></div></div>
+        <div class="stat-tile"><div class="v teal" id="rfTsb">—</div><div class="l">TSB<span class="help-mark" tabindex="0" data-tooltip="Chronic minus acute load on race morning. Positive = fresher than your fitness level, which is what a taper aims for.">?</span></div><div class="d" id="rfTsbNow"></div></div>
+      </div>
+      <div class="rf-verdict" id="rfVerdict"></div>
+      <div class="vc-plot rf-plot" id="rfPlot"></div>
+      <p class="rf-note" id="rfNote"></p>
+    </section>
+
+    <section class="panel zone-panel" id="zonePanel" hidden>
+      <h2>Intensity Balance <span class="tag" id="zoneTag"></span><span class="help-mark" tabindex="0" data-tooltip="Weekly time in your Garmin heart-rate zones across runs, rides, swims, hikes and the rest (not strength). Easy = Z1-Z2, moderate = Z3, hard = Z4-Z5. The 80/20 rule: keep about 80% of endurance time easy.">?</span></h2>
+      <div class="zone-summary" id="zoneSummary"></div>
+      <div class="zone-bars" id="zoneBars"></div>
+      <div class="zone-legend"><span><i class="swatch zl-low"></i>Easy Z1-2</span><span><i class="swatch zl-mod"></i>Moderate Z3</span><span><i class="swatch zl-high"></i>Hard Z4-5</span></div>
     </section>
   </div>
 
@@ -237,6 +264,15 @@
     <h2>Training Plan <span class="tag" id="racePlanTag"></span></h2>
     <div class="rp-week-note" id="racePlanWeekNote" style="display:none;"></div>
     <div class="rp-week" id="racePlanWeek"></div>
+  </section>
+
+  <!-- POWER / PACE CURVES -->
+  <section class="panel efforts-panel" id="effortsPanel" hidden>
+    <h2>Best Efforts <span class="tag" id="effortsTag"></span></h2>
+    <div class="ef-controls" id="effortsControls"></div>
+    <div class="ef-tiles" id="effortsTiles"></div>
+    <div class="vc-plot ef-plot" id="effortsPlot"></div>
+    <p class="ef-note" id="effortsNote"></p>
   </section>
 
   <!-- ACTIVITY CALENDAR -->
@@ -292,7 +328,20 @@
     <div class="refresh-box">
       <span class="refresh-label" id="lastUpdatedLabel">Not loaded yet</span>
       <button id="refreshBtn" type="button">Refresh</button>
+      <button id="morningBtn" type="button" aria-expanded="false" aria-controls="morningForm">Morning push</button>
     </div>
+    <form class="morning-form" id="morningForm" hidden>
+      <p class="mf-intro">One notification each morning with readiness, HRV, sleep, today’s planned session and whether to train as planned. Install the <a href="https://ntfy.sh" target="_blank" rel="noopener noreferrer">ntfy app</a> and subscribe to the topic below. Anyone who knows the topic name can read it, so keep the random one.</p>
+      <label class="mf-row"><input type="checkbox" id="mfEnabled"> Send every morning</label>
+      <label class="mf-row">At <input type="time" id="mfTime" value="07:00" required></label>
+      <label class="mf-row">Topic <input type="text" id="mfTopic" spellcheck="false" autocomplete="off" required></label>
+      <label class="mf-row">Server <input type="url" id="mfServer" spellcheck="false" autocomplete="off" required></label>
+      <div class="mf-actions">
+        <button type="submit" id="mfSave">Save</button>
+        <button type="button" id="mfTest">Send a test now</button>
+        <span class="mf-status" id="mfStatus" role="status"></span>
+      </div>
+    </form>
   </footer>
 </div>
 

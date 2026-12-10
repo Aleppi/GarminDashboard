@@ -603,6 +603,75 @@ def api_race_target(race_date: str):
     return jsonify({"saved": True, "target_time": target or None})
 
 
+@app.route("/api/races/<race_date>/cutoff", methods=["POST"])
+@auth.login_required
+def api_race_cutoff(race_date: str):
+    import race_pace
+
+    username = auth.current_username()
+    missing = _own_race_or_404(username, race_date)
+    if missing:
+        return missing
+    body = request.get_json(silent=True) or {}
+    cutoff = str(body.get("cutoff") or "").strip()
+    if cutoff and not race_pace.parse_duration_text(cutoff):
+        return jsonify({"error": "cutoff must look like 8 h, 8:30 or 60:00:00"}), 400
+    race_days.mark_race_day(username, race_date, cutoff=cutoff)
+    return jsonify({"saved": True, "cutoff": cutoff or None})
+
+
+@app.route("/api/best-efforts")
+@auth.login_required
+def api_best_efforts():
+    """Power / pace curves. Cache only (filled by the aerobic sync timer),
+    so no Garmin call."""
+    import best_efforts
+
+    return jsonify(best_efforts.curves(auth.current_username()))
+
+
+@app.route("/api/morning-summary", methods=["GET"])
+@auth.login_required
+def api_morning_get():
+    import morning_summary
+
+    return jsonify(morning_summary.get_settings(auth.current_username()))
+
+
+@app.route("/api/morning-summary", methods=["POST"])
+@auth.login_required
+def api_morning_post():
+    import morning_summary
+
+    body = request.get_json(silent=True) or {}
+    server = str(body.get("server") or morning_summary.DEFAULT_SERVER).strip()
+    topic = str(body.get("topic") or "").strip()
+    send_time = str(body.get("send_time") or "").strip()
+    problem = morning_summary.validate(server, topic, send_time)
+    if problem:
+        return jsonify({"error": problem}), 400
+    morning_summary.save_settings(auth.current_username(), bool(body.get("enabled")), server, topic, send_time)
+    return jsonify({"saved": True, **morning_summary.get_settings(auth.current_username())})
+
+
+@app.route("/api/morning-summary/test", methods=["POST"])
+@auth.login_required
+def api_morning_test():
+    """Send today's message right now (doesn't count as today's send)."""
+    import morning_summary
+
+    try:
+        title, body = morning_summary.send_for(auth.current_username(), mark=False, test=True)
+    except (GarminAuthRequired, GarminUnavailable) as exc:
+        return jsonify({"error": str(exc)}), 200
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:  # noqa: BLE001 - ntfy unreachable etc.
+        logger.warning("morning push test failed: %s", exc)
+        return jsonify({"error": f"couldn't send: {exc}"}), 200
+    return jsonify({"sent": True, "title": title, "body": body})
+
+
 @app.route("/api/review/<activity_id>", methods=["GET"])
 @auth.login_required
 def api_review_get(activity_id: str):

@@ -1265,7 +1265,7 @@
   }
 
   function vitalChartEl(metric) {
-    return $({ fitness_age: 'fitnessAgeChart', rhr: 'rhrChart', body_battery: 'batteryChart', hrv: 'hrvChart', sleep: 'sleepTrend' }[metric]);
+    return $({ fitness_age: 'fitnessAgeChart', rhr: 'rhrChart', body_battery: 'batteryChart', hrv: 'hrvChart', sleep: 'sleepTrend', weight: 'weightChart' }[metric]);
   }
 
   function loadVitalChart(metric) {
@@ -1301,6 +1301,7 @@
     if (metric === 'fitness_age') return renderFitnessAgeChart(el, data);
     if (metric === 'hrv') return renderHrvChart(el, data);
     if (metric === 'sleep') return renderSleepTrendChart(el, data);
+    if (metric === 'weight') return renderWeightChart(el, data);
   }
 
   function vitalHead(title, meta) {
@@ -2284,6 +2285,7 @@
         '<div class="race-when">' + raceWhere(r) + '</div>' +
         raceFacts(r) +
         raceExtras(r) +
+        requiredPaceBlock(r) +
         renderCourseBlock(r, { profile: true }) +
       '</div>' +
       '<div class="race-countdown" aria-live="off">' +
@@ -2368,6 +2370,7 @@
       '<div class="race-when">' + raceWhere(r) + '</div>' +
       raceFacts(r) +
       raceExtras(r) +
+      requiredPaceBlock(r) +
       renderCourseBlock(r, { profile: false }) +
     '</article>';
   }
@@ -2685,6 +2688,338 @@
     });
   }
 
+  // -------------------------------------------------------- weight chart --
+  function renderWeightChart(el, data) {
+    const pts = (data.points || []).filter((p) => typeof p.kg === 'number');
+    if (!pts.length) {
+      el.innerHTML = vitalHead('Weight', '') + '<div class="mc-empty">No weigh-ins in Garmin Connect in the last 12 months.</div>';
+      return;
+    }
+    const vals = pts.map((p) => p.kg);
+    const lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    const first = pts[0], last = pts[pts.length - 1];
+    const delta = Math.round((last.kg - first.kg) * 10) / 10;
+    el.innerHTML = vitalHead(data.label || 'Weight', pts.length + ' weigh-ins · ' + (delta > 0 ? '+' : '') + delta + ' kg since ' + fmtShortDate(first.date)) +
+      '<div class="vc-plot"></div>';
+    const xs = pts.map((p) => parseLocalDate(p.date).getTime());
+    const yLo = Math.floor(lo - 1), yHi = Math.ceil(hi + 1);
+    const narrow = (el.clientWidth || 600) < 420;
+    const span = xs[xs.length - 1] - xs[0];
+    drawVitalChart(el.querySelector('.vc-plot'), {
+      height: 170,
+      xDomain: [xs[0] - 43200000, xs[xs.length - 1] + 43200000 + (span ? 0 : 86400000)], yDomain: [yLo, yHi], yTicks: [yLo, yHi],
+      yFmt: (v) => v + '',
+      xTicks: dateTicks(xs, narrow ? 90 : 45),
+      series: [{ cls: 'gold', dots: pts.length < 60, dotR: 2.6, points: pts.map((p, i) => ({ x: xs[i], y: p.kg })), lastDot: true }],
+      tip: (i) => '<b>' + pts[i].kg.toFixed(1) + '</b> kg' + (pts[i].body_fat != null ? ' · ' + pts[i].body_fat + '% fat' : '') +
+        '<span class="mc-tip-date">' + fmtShortDate(pts[i].date) + '</span>',
+    });
+  }
+
+  // Latest weigh-in, for W/kg on the power curve.
+  let latestWeightKg = null;
+
+  function renderWeight(w) {
+    const box = $('weightBox');
+    if (!box) return; // page served from an older template
+    if (!w) {
+      // Never logged a weight: drop the box so the grid keeps its layout.
+      if (!box.classList.contains('open')) box.remove();
+      latestWeightKg = null;
+      return;
+    }
+    latestWeightKg = w.kg;
+    setText('weightVal', w.kg.toFixed(1) + ' kg');
+    const bits = [];
+    if (w.change_kg != null) bits.push((w.change_kg > 0 ? '+' : '') + w.change_kg.toFixed(1) + ' kg in 30d');
+    if (w.body_fat != null) bits.push(w.body_fat + '% fat');
+    bits.push(w.days_ago === 0 ? 'today' : (w.days_ago === 1 ? 'yesterday' : w.days_ago + 'd ago'));
+    setText('weightDetail', bits.join(' · '));
+  }
+
+  // ------------------------------------------------------ race-day form --
+  function signed(v) { return v == null ? '—' : (v > 0 ? '+' : '') + v; }
+
+  function renderRaceForm(rf) {
+    const panel = $('raceFormPanel');
+    if (!panel) return;
+    if (!rf || !rf.series || !rf.series.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    setText('raceFormTag', rf.race_name + ' · ' + (rf.date_approx ? '~' : '') + rf.days_to_go + ' days');
+    const m = rf.race_morning, t = rf.today;
+    setText('rfCtl', m.ctl); setText('rfAtl', m.atl); setText('rfTsb', signed(m.tsb));
+    setText('rfCtlNow', 'now ' + t.ctl); setText('rfAtlNow', 'now ' + t.atl); setText('rfTsbNow', 'now ' + signed(t.tsb));
+    const v = rf.verdict;
+    const verdictEl = $('rfVerdict');
+    verdictEl.className = 'rf-verdict' + (v ? ' ' + v.key : '');
+    verdictEl.textContent = v ? v.text + ' (acute:chronic ' + v.acwr.toFixed(2) + ' on race morning)' : '';
+
+    const pts = [{ date: isoDate(new Date()), ctl: t.ctl, atl: t.atl, tsb: t.tsb, source: 'today' }].concat(rf.series);
+    const xs = pts.map((p) => parseLocalDate(p.date).getTime());
+    const all = pts.flatMap((p) => [p.ctl, p.atl]);
+    const lo = Math.max(0, Math.floor(Math.min.apply(null, all) * 0.9 / 50) * 50), hi = Math.ceil(Math.max.apply(null, all) * 1.05 / 50) * 50;
+    const plot = $('rfPlot');
+    const planEnd = rf.uses_plan && rf.uses_average && rf.plan_until ? parseLocalDate(rf.plan_until).getTime() : null;
+    drawVitalChart(plot, {
+      height: 170,
+      xDomain: [xs[0], xs[xs.length - 1]], yDomain: [lo, hi], yTicks: [lo, hi],
+      xTicks: dateTicks(xs, (plot.clientWidth || 600) < 420 ? 21 : 14),
+      vLines: planEnd ? [{ x: planEnd, label: 'plan ends' }] : [],
+      series: [
+        { cls: 'gold', points: pts.map((p, i) => ({ x: xs[i], y: p.ctl })), lastDot: true },
+        { cls: 'teal', dashed: true, points: pts.map((p, i) => ({ x: xs[i], y: p.atl })) },
+      ],
+      tip: (i) => {
+        const p = pts[i];
+        const src = { today: 'today (Garmin)', plan: 'planned load ≈ ' + p.load, average: 'recent average ≈ ' + p.load, race: 'race morning' }[p.source] || '';
+        return '<b>CTL ' + p.ctl + '</b> · ATL ' + p.atl + ' · TSB ' + signed(p.tsb) +
+          '<span class="mc-tip-date">' + fmtShortDate(p.date) + (src ? ' · ' + src : '') + '</span>';
+      },
+    });
+    const parts = [];
+    if (rf.uses_plan) parts.push('Uses your training plan' + (rf.uses_average ? ' until ' + fmtShortDate(rf.plan_until) + ', then your last-4-weeks average (≈' + rf.filler_daily_load + ' load a day)' : '') + '.');
+    else parts.push('No training plan to go on, so it assumes you keep training like the last 4 weeks (≈' + rf.filler_daily_load + ' load a day).');
+    parts.push('An estimate: Garmin’s load model refitted to its own numbers, with each planned session’s load guessed from its length and your recent load per hour.');
+    $('rfNote').textContent = parts.join(' ');
+  }
+
+  // --------------------------------------------------- intensity balance --
+  function fmtHoursShort(sec) {
+    const h = sec / 3600;
+    return h >= 10 ? Math.round(h) + 'h' : (Math.round(h * 10) / 10) + 'h';
+  }
+
+  function renderZoneDistribution(zd) {
+    const panel = $('zonePanel');
+    if (!panel) return;
+    if (!zd || !zd.weeks || !zd.weeks.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    const r = zd.recent || {};
+    setText('zoneTag', 'last ' + zd.weeks.length + ' weeks');
+    const v = zd.verdict;
+    $('zoneSummary').innerHTML =
+      '<div class="zs-figure"><span class="zs-pct">' + fmtOrDash(r.low_pct) + '%</span> easy</div>' +
+      '<div class="zs-text">Last ' + zd.recent_weeks + ' weeks incl. this one: ' + fmtOrDash(r.moderate_pct) + '% moderate, ' + fmtOrDash(r.high_pct) +
+        '% hard over ' + fmtOrDash(r.hours) + ' h. Target ≥ ' + zd.target_low_pct + '% easy.' +
+        (v ? '<span class="zs-verdict ' + v.key + '">' + escapeHtml(v.text) + '</span>' : '') + '</div>';
+    const maxTotal = Math.max.apply(null, zd.weeks.map((w) => w.total)) || 1;
+    $('zoneBars').innerHTML = zd.weeks.map((w) => {
+      const h = (x) => (100 * x / maxTotal).toFixed(1) + '%';
+      const d = parseLocalDate(w.week_start);
+      const lbl = d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+      const title = 'Week of ' + lbl + (w.current ? ' (so far)' : '') + ': ' + fmtHoursShort(w.total) + ' · easy ' + fmtHoursShort(w.low) +
+        ', moderate ' + fmtHoursShort(w.moderate) + ', hard ' + fmtHoursShort(w.high);
+      const under = w.low_pct != null && w.low_pct < zd.target_low_pct;
+      return '<div class="zb-col' + (w.current ? ' current' : '') + '" title="' + escapeHtml(title) + '">' +
+        '<div class="zb-pct' + (under ? ' under' : '') + '">' + (w.low_pct != null ? w.low_pct + '%' : '') + '</div>' +
+        '<div class="zb-stack">' +
+          '<span class="zb-seg high" style="height:' + h(w.high) + '"></span>' +
+          '<span class="zb-seg mod" style="height:' + h(w.moderate) + '"></span>' +
+          '<span class="zb-seg low" style="height:' + h(w.low) + '"></span>' +
+        '</div>' +
+        '<div class="zb-lbl">' + (w.current ? 'now' : lbl) + '</div></div>';
+    }).join('');
+  }
+
+  // ------------------------------------------------------- best efforts --
+  const EFFORT_KEYS = { bike: [5, 60, 300, 1200, 3600], run: [300, 1200, 3600, 7200, 10800] };
+  let effortsData = null, effortsSport = null, effortsPerKg = false, effortsFetchedAt = 0;
+
+  function fmtDur(s) {
+    if (s < 60) return s + 's';
+    if (s < 3600) return (s / 60) + 'min';
+    return (s / 3600) + 'h';
+  }
+
+  function fmtPaceMps(mps) {
+    if (!mps) return '—';
+    return fmtHms(1000 / mps) + '/km';
+  }
+
+  function effortValue(sport, v) {
+    if (v == null) return null;
+    if (sport === 'bike') return effortsPerKg && latestWeightKg ? v / latestWeightKg : v;
+    return v;
+  }
+
+  function fmtEffort(sport, v) {
+    if (v == null) return '—';
+    if (sport === 'bike') return effortsPerKg && latestWeightKg ? v.toFixed(2) + ' W/kg' : Math.round(v) + ' W';
+    return fmtPaceMps(v);
+  }
+
+  function loadEfforts() {
+    if (Date.now() - effortsFetchedAt < 10 * 60 * 1000) return;
+    effortsFetchedAt = Date.now();
+    fetch('/api/best-efforts').then((r) => (r.ok ? r.json() : null)).then((d) => {
+      effortsData = d;
+      renderEfforts();
+    }).catch(() => { effortsFetchedAt = 0; });
+  }
+
+  function renderEfforts() {
+    const panel = $('effortsPanel');
+    if (!panel) return;
+    const d = effortsData || {};
+    const sports = ['bike', 'run'].filter((s) => d[s]);
+    if (!sports.length) { panel.hidden = true; return; }
+    panel.hidden = false;
+    if (!sports.includes(effortsSport)) effortsSport = sports[0];
+    const sport = effortsSport, g = d[sport];
+
+    $('effortsControls').innerHTML =
+      (sports.length > 1 ? sports.map((s) => '<button type="button" class="ef-btn' + (s === sport ? ' active' : '') + '" data-ef-sport="' + s + '">' +
+        (s === 'bike' ? 'Bike power' : 'Run pace') + '</button>').join('') : '') +
+      (sport === 'bike' && latestWeightKg ? '<button type="button" class="ef-btn' + (effortsPerKg ? ' active' : '') + '" data-ef-perkg>W/kg</button>' : '');
+    setText('effortsTag', g.activities + ' ' + (sport === 'bike' ? 'rides' : 'runs') + ' · 12 months');
+
+    const recent = g.windows['90d'], year = g.windows['365d'];
+    $('effortsTiles').innerHTML = EFFORT_KEYS[sport].map((dur) => {
+      const i = g.durations.indexOf(dur);
+      if (i < 0) return '';
+      const r = recent[i], y = year[i];
+      const pct = r && y && y.value ? Math.round(100 * r.value / y.value) : null;
+      return '<div class="ef-tile"><div class="l">' + fmtDur(dur) + '</div>' +
+        '<div class="v">' + fmtEffort(sport, effortValue(sport, r && r.value)) + '</div>' +
+        '<div class="d">' + (y ? 'best ' + fmtEffort(sport, effortValue(sport, y.value)) + (pct != null && pct < 100 ? ' · ' + pct + '%' : (pct === 100 ? ' · this is it' : '')) : 'none in 12 months') + '</div></div>';
+    }).join('');
+
+    const xs = g.durations.map((s) => Math.log(s));
+    const vals = [];
+    [recent, year].forEach((w) => w.forEach((p) => { if (p) vals.push(effortValue(sport, p.value)); }));
+    if (!vals.length) { $('effortsPlot').innerHTML = '<div class="mc-empty">No efforts yet.</div>'; return; }
+    let lo = Math.min.apply(null, vals), hi = Math.max.apply(null, vals);
+    const pad = (hi - lo) * 0.08 || hi * 0.1;
+    lo = Math.max(0, lo - pad); hi = hi + pad;
+    const plot = $('effortsPlot');
+    const narrow = (plot.clientWidth || 600) < 420;
+    const tickDurs = sport === 'bike' ? (narrow ? [5, 60, 300, 1200, 3600, 14400] : [5, 15, 60, 300, 600, 1200, 3600, 7200, 14400])
+      : (narrow ? [60, 300, 1200, 3600, 14400] : [60, 300, 600, 1200, 3600, 7200, 14400]);
+    const yTicks = [lo, (lo + hi) / 2, hi];
+    drawVitalChart(plot, {
+      height: 190,
+      xDomain: [xs[0] - 0.1, xs[xs.length - 1] + 0.1], yDomain: [lo, hi], yTicks,
+      yFmt: (v) => sport === 'bike' ? (effortsPerKg && latestWeightKg ? v.toFixed(1) : Math.round(v)) : fmtHms(1000 / v),
+      xTicks: tickDurs.map((s) => ({ x: Math.log(s), label: fmtDur(s) })),
+      series: [
+        { cls: 'gold', dots: true, dotR: 2.6, points: recent.map((p, i) => ({ x: xs[i], y: p ? effortValue(sport, p.value) : null })) },
+        { cls: 'faint', dashed: true, points: year.map((p, i) => ({ x: xs[i], y: p ? effortValue(sport, p.value) : null })) },
+      ],
+      tipSeries: 1,
+      tip: (i) => {
+        const r = recent[i], y = year[i];
+        const line = (lab, p) => p ? '<span class="mc-tip-date">' + lab + ' ' + fmtEffort(sport, effortValue(sport, p.value)) + ' · ' +
+          escapeHtml(p.name || 'activity') + ', ' + fmtShortDate(p.day) + (p.indoor ? ' (indoor)' : '') + '</span>' : '';
+        return '<b>' + fmtDur(g.durations[i]) + '</b>' + line('90 days:', r) + line('12 months:', y);
+      },
+    });
+    $('effortsNote').innerHTML = '<span class="ef-key"><i class="vc-swatch gold"></i>Last 90 days</span> <span class="ef-key"><i class="vc-swatch faint"></i>Last 12 months</span> ' +
+      escapeHtml(sport === 'bike'
+        ? 'Best average power held for each duration, from rides with a power meter.'
+        : 'Best average pace held for each duration: grade-adjusted outdoors (so hills count), belt pace on a treadmill.');
+  }
+
+  function bindEfforts() {
+    const panel = $('effortsPanel');
+    if (!panel) return;
+    panel.addEventListener('click', (e) => {
+      const b = e.target.closest('[data-ef-sport]');
+      if (b) { effortsSport = b.dataset.efSport; renderEfforts(); return; }
+      if (e.target.closest('[data-ef-perkg]')) { effortsPerKg = !effortsPerKg; renderEfforts(); }
+    });
+    let t = null;
+    window.addEventListener('resize', () => { clearTimeout(t); t = setTimeout(() => { if (effortsData) renderEfforts(); if (lastRaceForm) renderRaceForm(lastRaceForm); }, 180); });
+  }
+
+  // ------------------------------------------------------ morning push --
+  function bindMorningPush() {
+    const btn = $('morningBtn'), form = $('morningForm');
+    if (!btn || !form) return;
+    const status = (msg, bad) => { const s2 = $('mfStatus'); s2.textContent = msg; s2.classList.toggle('bad', !!bad); };
+    const fill = (j) => {
+      $('mfEnabled').checked = !!j.enabled;
+      $('mfTime').value = j.send_time || '07:00';
+      $('mfTopic').value = j.topic || '';
+      $('mfServer').value = j.server || 'https://ntfy.sh';
+      status(j.last_error ? 'Last send failed: ' + j.last_error : (j.last_sent_day ? 'Last sent ' + fmtShortDate(j.last_sent_day) : ''), !!j.last_error);
+    };
+    btn.addEventListener('click', () => {
+      const open = form.hidden;
+      form.hidden = !open;
+      btn.setAttribute('aria-expanded', String(open));
+      if (open) fetch('/api/morning-summary').then((r) => r.json()).then(fill).catch(() => status('Couldn’t load settings.', true));
+    });
+    const save = () => fetch('/api/morning-summary', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ enabled: $('mfEnabled').checked, send_time: $('mfTime').value, topic: $('mfTopic').value.trim(), server: $('mfServer').value.trim() }),
+    }).then((r) => r.json());
+    form.addEventListener('submit', (e) => {
+      e.preventDefault();
+      status('Saving…');
+      save().then((j) => status(j.error || ($('mfEnabled').checked ? 'Saved. First push tomorrow at ' + $('mfTime').value + '.' : 'Saved (off).'), !!j.error))
+        .catch((err) => status('Save failed: ' + err, true));
+    });
+    $('mfTest').addEventListener('click', () => {
+      status('Saving and sending…');
+      save().then((j) => {
+        if (j.error) { status(j.error, true); return null; }
+        return fetch('/api/morning-summary/test', { method: 'POST' }).then((r) => r.json());
+      }).then((j) => { if (j) status(j.error || 'Sent. Check the ntfy app.', !!j.error); })
+        .catch((err) => status('Send failed: ' + err, true));
+    });
+  }
+
+  // ------------------------------------------------- required race pace --
+  function fmtPaceLine(rp, p) {
+    if (rp.mode === 'bike' || rp.mode === 'speed') return '≥ ' + p.kmh.toFixed(1) + ' km/h average';
+    if (rp.mode === 'swim') return '≤ ' + fmtHms(p.s_per_100m) + ' /100 m';
+    if (rp.mode === 'trail') return '≤ ' + fmtHms(p.gap_s_per_km) + '/km GAP <span class="rp-sub">(' + fmtHms(p.s_per_km) + '/km over the ground)</span>';
+    return '≤ ' + fmtHms(p.s_per_km) + '/km';
+  }
+
+  function requiredPaceBlock(r) {
+    if (r.kind === 'goal') return '';
+    const rp = r.required_pace;
+    const rows = [];
+    if (rp && rp.cutoff) {
+      rows.push('<div class="rp-row"><span class="rp-lab">To beat the ' + fmtHms(rp.cutoff.seconds) + ' cutoff</span><span class="rp-val">' + fmtPaceLine(rp, rp.cutoff) + '</span></div>');
+    }
+    if (rp && rp.target && (!rp.cutoff || rp.target.seconds !== rp.cutoff.seconds)) {
+      rows.push('<div class="rp-row"><span class="rp-lab">For ' + fmtHms(rp.target.seconds) + '</span><span class="rp-val">' + fmtPaceLine(rp, rp.target) + '</span></div>');
+    }
+    const note = rp && rp.mode === 'trail'
+      ? 'GAP: the flat pace that takes the same effort, over ' + rp.flat_equivalent_km + ' flat-equivalent km' + (rp.basis === 'profile' ? ' (from the course profile)' : ' (climb assumed at 10% grades; attach a course to refine)') + '. Includes aid-station time.'
+      : (rp ? 'Total elapsed time, stops included.' : '');
+    // Offer a cutoff box only where a pace could come of it (a distance is known).
+    const cutoffForm = (!rp || !rp.cutoff) && (rp || r.distance || r.course)
+      ? '<div class="rp-cutoff" data-date="' + escapeHtml(r.date) + '"><label>Cutoff <input type="text" placeholder="e.g. 8 h" data-cutoff></label>' +
+        '<button type="button" class="rc-btn" data-cutoff-save>Save</button><span class="rc-status" data-status></span></div>'
+      : '';
+    if (!rows.length && !cutoffForm) return '';
+    return '<div class="race-pace">' + (rows.length ? '<span class="rc-label">Pace needed</span>' + rows.join('') + '<p class="rp-note">' + escapeHtml(note) + '</p>' : '') + cutoffForm + '</div>';
+  }
+
+  function bindCutoffControls() {
+    const view = $('viewRaces');
+    if (!view) return;
+    view.addEventListener('click', (e) => {
+      if (!e.target.closest('[data-cutoff-save]')) return;
+      const el = e.target.closest('.rp-cutoff');
+      const value = el.querySelector('[data-cutoff]').value.trim();
+      const s2 = el.querySelector('[data-status]');
+      fetch('/api/races/' + encodeURIComponent(el.dataset.date) + '/cutoff', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ cutoff: value }),
+      }).then((r) => r.json()).then((j) => {
+        if (j.error) { s2.textContent = j.error; s2.classList.add('bad'); return; }
+        s2.textContent = 'Saved';
+        lastRacesSig = null;
+        setTimeout(loadRaces, 300);
+      });
+    });
+  }
+
+  let lastRaceForm = null;
+
   function render(data) {
     renderError(data.error || null, data.error_type);
     $('liveBadge').textContent = data.error ? 'Error' : 'Live · Garmin Connect';
@@ -2699,6 +3034,11 @@
     renderNextWaypoint(data.next_waypoint, data.coach_note);
     renderWeeklySummary(data.weekly_summary);
     renderRacePlan(data.training_plan);
+    renderWeight((data.vitals || {}).weight || null);
+    lastRaceForm = data.race_form || null;
+    renderRaceForm(lastRaceForm);
+    renderZoneDistribution(data.zone_distribution || null);
+    loadEfforts();
     updateLastUpdatedLabel(data);
   }
 
@@ -2742,6 +3082,9 @@
     bindHelpTooltips();
     bindMetricTiles();
     bindVitalBoxes();
+    bindEfforts();
+    bindMorningPush();
+    bindCutoffControls();
 
     const themeSwitcher = $('themeSwitcher');
     let savedTheme = 'default';

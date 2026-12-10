@@ -970,7 +970,7 @@ def build_aerobic(username: Optional[str]) -> Optional[dict]:
 # Behind the expandable Vitals boxes; served through the same
 # /api/metric-history endpoint (and cache) as the VO2/endurance tiles.
 
-VITALS_HISTORY_METRICS = {"body_battery", "rhr", "fitness_age", "hrv", "sleep"}
+VITALS_HISTORY_METRICS = {"body_battery", "rhr", "fitness_age", "hrv", "sleep", "weight"}
 HRV_HISTORY_DAYS = int(os.getenv("DASHBOARD_HRV_HISTORY_DAYS", "56"))
 SLEEP_HISTORY_DAYS = 28  # Garmin rejects sleep-stat ranges over 28 days
 FITNESS_AGE_HISTORY_DAYS = int(os.getenv("DASHBOARD_FITNESS_AGE_HISTORY_DAYS", "182"))
@@ -1115,6 +1115,11 @@ def build_vitals_history(client, metric: str, today: str) -> dict:
             "unit": "yr",
             "points": [by_day[d] for d in sorted(by_day)],
         }
+
+    if metric == "weight":
+        start = (today_d - timedelta(days=WEIGHT_HISTORY_DAYS)).isoformat()
+        return {"metric": metric, "label": "Weight — last 12 months", "unit": "kg",
+                "points": _weight_points(client, start, today)}
 
     return {"error": f"unknown metric '{metric}'"}
 
@@ -1345,6 +1350,120 @@ def build_recovery(latest: Optional[dict]) -> Optional[dict]:
     }
 
 
+WEIGHT_HISTORY_DAYS = int(os.getenv("DASHBOARD_WEIGHT_HISTORY_DAYS", "365"))
+WEIGHT_CHANGE_DAYS = 30
+
+
+def _weight_points(client, start: str, end: str) -> list[dict]:
+    """One point per day (that day's latest weigh-in), oldest first, in kg.
+    Garmin stores grams; body fat only comes from a smart scale."""
+    data = safe_call(client.get_weigh_ins, start, end, default=None) or {}
+    points = []
+    for day in data.get("dailyWeightSummaries") or []:
+        latest = day.get("latestWeight") or {}
+        grams = latest.get("weight")
+        cal = day.get("summaryDate") or latest.get("calendarDate")
+        if not cal or not isinstance(grams, (int, float)) or grams <= 0:
+            continue
+        fat = latest.get("bodyFat")
+        points.append({"date": cal, "kg": round(grams / 1000, 1),
+                       "body_fat": round(fat, 1) if isinstance(fat, (int, float)) else None})
+    points.sort(key=lambda p: p["date"])
+    return points
+
+
+def build_weight(client, today: str) -> Optional[dict]:
+    """Vitals box: latest weigh-in and the change over the last month. None
+    for someone who never logs weight, so the box stays hidden."""
+    start = (date.fromisoformat(today) - timedelta(days=WEIGHT_HISTORY_DAYS)).isoformat()
+    points = _weight_points(client, start, today)
+    if not points:
+        return None
+    latest = points[-1]
+    ref_day = (date.fromisoformat(latest["date"]) - timedelta(days=WEIGHT_CHANGE_DAYS)).isoformat()
+    earlier = [p for p in points if p["date"] <= ref_day]
+    ref = earlier[-1] if earlier else (points[0] if points[0] is not latest else None)
+    return {
+        "kg": latest["kg"],
+        "date": latest["date"],
+        "days_ago": (date.fromisoformat(today) - date.fromisoformat(latest["date"])).days,
+        "body_fat": latest["body_fat"],
+        "change_kg": round(latest["kg"] - ref["kg"], 1) if ref else None,
+        "change_since": ref["date"] if ref else None,
+    }
+
+
+# ---------------------------------------------------- zone distribution --
+
+ZONE_WEEKS = 12
+ZONE_TARGET_LOW_PCT = 80   # the 80/20 rule: ~80% of endurance time below the first threshold
+ZONE_RECENT_WEEKS = 4      # verdict window: the last 4 full weeks plus this one
+_ZONE_EXCLUDED_KINDS = {"strength"}
+
+
+def build_zone_distribution(activities: list[dict], today: str) -> Optional[dict]:
+    """Weekly time in HR zones across endurance activities, from the zone
+    times Garmin already puts on every activity summary (no extra calls).
+    Grouped for the 80/20 rule: low = Z1-Z2 (below the first threshold),
+    moderate = Z3, high = Z4-Z5. Uses the athlete's own Garmin HR zones."""
+    today_d = date.fromisoformat(today)
+    this_monday = today_d - timedelta(days=today_d.weekday())
+    weeks = []
+    for back in range(ZONE_WEEKS - 1, -1, -1):
+        start = this_monday - timedelta(weeks=back)
+        weeks.append({"week_start": start.isoformat(), "low": 0.0, "moderate": 0.0, "high": 0.0, "sessions": 0,
+                      "current": back == 0})
+    by_start = {w["week_start"]: w for w in weeks}
+    for a in activities:
+        try:
+            day = date.fromisoformat((a.get("startTimeLocal") or "")[:10])
+        except ValueError:
+            continue
+        if _activity_kind(a) in _ZONE_EXCLUDED_KINDS:
+            continue
+        z = [a.get(f"hrTimeInZone_{i}") or 0 for i in range(1, 6)]
+        if not any(z):
+            continue
+        w = by_start.get((day - timedelta(days=day.weekday())).isoformat())
+        if w is None:
+            continue
+        w["low"] += z[0] + z[1]
+        w["moderate"] += z[2]
+        w["high"] += z[3] + z[4]
+        w["sessions"] += 1
+    for w in weeks:
+        total = w["low"] + w["moderate"] + w["high"]
+        for k in ("low", "moderate", "high"):
+            w[k] = round(w[k])
+        w["total"] = round(total)
+        w["low_pct"] = round(100 * w["low"] / total) if total else None
+    if not any(w["total"] for w in weeks):
+        return None
+    recent = weeks[-(ZONE_RECENT_WEEKS + 1):]
+    r_total = sum(w["total"] for w in recent)
+    r_low = sum(w["low"] for w in recent)
+    r_high = sum(w["high"] for w in recent)
+    low_pct = round(100 * r_low / r_total) if r_total else None
+    if low_pct is None:
+        verdict = None
+    elif low_pct >= ZONE_TARGET_LOW_PCT:
+        verdict = {"key": "polarised", "text": "On target: most of your time is easy"}
+    elif low_pct >= ZONE_TARGET_LOW_PCT - 10:
+        verdict = {"key": "close", "text": "A little more intensity than 80/20"}
+    else:
+        verdict = {"key": "grey", "text": "Too much time in the middle: make easy days easier"}
+    return {
+        "weeks": weeks,
+        "target_low_pct": ZONE_TARGET_LOW_PCT,
+        "recent_weeks": len(recent),
+        "recent": {"low_pct": low_pct,
+                   "moderate_pct": round(100 * (r_total - r_low - r_high) / r_total) if r_total else None,
+                   "high_pct": round(100 * r_high / r_total) if r_total else None,
+                   "hours": round(r_total / 3600, 1)},
+        "verdict": verdict,
+    }
+
+
 def build_vitals(client, today: str, readiness_entries: list[dict]) -> dict:
     latest = None
     if readiness_entries:
@@ -1356,6 +1475,7 @@ def build_vitals(client, today: str, readiness_entries: list[dict]) -> dict:
     resting_hr = build_resting_hr(client, today)
     fitness_age = build_fitness_age(client, today)
     hrv = build_hrv(client, today)
+    weight = build_weight(client, today)
 
     missing = [f["label"] for f in factors if f.get("no_data")]
     gap_callout = None
@@ -1375,6 +1495,7 @@ def build_vitals(client, today: str, readiness_entries: list[dict]) -> dict:
         "resting_hr": resting_hr,
         "fitness_age": fitness_age,
         "hrv": hrv,
+        "weight": weight,
         "gap_callout": gap_callout,
     }
 
@@ -3112,7 +3233,8 @@ def _week_totals(activities: list[dict]) -> dict:
     return totals
 
 
-def build_weekly_summary(client, today: str, training_plan: Optional[dict] = None) -> Optional[dict]:
+def build_weekly_summary(client, today: str, training_plan: Optional[dict] = None,
+                         activities: Optional[list[dict]] = None) -> Optional[dict]:
     """This week (Monday to today) against the average of the previous
     WEEKLY_SUMMARY_AVG_WEEKS full weeks: time, distance, Garmin training
     load and session count, overall and per sport, plus how much of the
@@ -3120,7 +3242,8 @@ def build_weekly_summary(client, today: str, training_plan: Optional[dict] = Non
     today_d = date.fromisoformat(today)
     week_start = today_d - timedelta(days=today_d.weekday())
     first = week_start - timedelta(weeks=WEEKLY_SUMMARY_AVG_WEEKS)
-    activities = safe_call(client.get_activities_by_date, first.isoformat(), today, default=None)
+    if activities is None:
+        activities = safe_call(client.get_activities_by_date, first.isoformat(), today, default=None)
     if activities is None:
         return None
 
@@ -3181,11 +3304,47 @@ def build_weekly_summary(client, today: str, training_plan: Optional[dict] = Non
     }
 
 
+# Covers ZONE_WEEKS (12 weeks), form_projection's 90-day rates and the route log.
+HISTORY_ACTIVITY_DAYS = max(91, ROUTE_LOG_DAYS)
+
+
+def build_race_form_section(ridge_chart: dict, history: list[dict], username: Optional[str],
+                            stored_plan: Optional[dict]) -> Optional[dict]:
+    """Race-day form for the next race: today's real CTL/ATL (the trend's
+    last day) projected forward through the plan to race morning."""
+    if username is None:
+        return None
+    import form_projection  # local import: keeps this module Garmin-only otherwise
+    import race_days as race_days_module
+
+    today_d = date.today()
+    trend = [t for t in (ridge_chart or {}).get("trend") or [] if t.get("ctl") is not None and t.get("atl") is not None]
+    if not trend:
+        return None
+    upcoming = [r for r in race_days_module.get_race_days(username)
+                if r.get("kind") == "race" and r["date"] > today_d.isoformat()]
+    if not upcoming:
+        return None
+    race = upcoming[0]
+    plan = stored_plan
+    try:
+        return form_projection.build_race_form(trend[-1]["ctl"], trend[-1]["atl"], today_d, race, history, plan)
+    except Exception:  # noqa: BLE001 - an estimate must never break the dashboard
+        logger.exception("race-day form projection failed")
+        return None
+
+
 def get_dashboard_payload(client, username: Optional[str] = None) -> dict:
     errors: list[str] = []
     today = date.today().isoformat()
 
-    activities = safe_call(client.get_activities_by_date, date_range(ROUTE_LOG_DAYS)[0], today, default=[]) or []
+    # One fetch covers every section: the route log and plan matching only
+    # look at the last ROUTE_LOG_DAYS, the zone chart, weekly averages and
+    # race-day projection go further back.
+    history_start = (date.today() - timedelta(days=HISTORY_ACTIVITY_DAYS)).isoformat()
+    history = safe_call(client.get_activities_by_date, history_start, today, default=None)
+    route_start = date_range(ROUTE_LOG_DAYS)[0]
+    activities = [a for a in history or [] if (a.get("startTimeLocal") or "")[:10] >= route_start]
     if not activities:
         errors.append("No recent activities returned by Garmin.")
 
@@ -3208,6 +3367,7 @@ def get_dashboard_payload(client, username: Optional[str] = None) -> dict:
 
     training_plan_payload = None
     next_waypoint = None
+    stored_plan = None
     if username is not None:
         import race_plan as race_plan_module  # local import: keeps this module Garmin-only otherwise
 
@@ -3215,7 +3375,7 @@ def get_dashboard_payload(client, username: Optional[str] = None) -> dict:
         training_plan_payload = build_training_plan(stored_plan, activities, client=client)
         next_waypoint = build_next_waypoint_from_training_plan(training_plan_payload, stored_plan)
 
-    weekly_summary = build_weekly_summary(client, today, training_plan_payload)
+    weekly_summary = build_weekly_summary(client, today, training_plan_payload, activities=history)
 
     if next_waypoint is None:
         # No race plan (or nothing left to point at in one) — fall back to
@@ -3255,4 +3415,6 @@ def get_dashboard_payload(client, username: Optional[str] = None) -> dict:
         "training_plan": training_plan_payload,
         "weekly_summary": weekly_summary,
         "aerobic": build_aerobic(username),
+        "zone_distribution": build_zone_distribution(history or [], today),
+        "race_form": build_race_form_section(ridge_chart, history or [], username, stored_plan if username else None),
     }

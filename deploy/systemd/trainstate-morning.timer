@@ -1,0 +1,9 @@
+[Unit]
+Description=Check every 10 min whether anyone's morning push is due
+
+[Timer]
+OnCalendar=*:0/10
+Persistent=true
+
+[Install]
+WantedBy=timers.target

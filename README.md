@@ -258,6 +258,39 @@ sudo systemctl daemon-reload && sudo systemctl enable --now trainstate-aerobic.t
 .venv/bin/python -m unittest discover tests          # method tests
 ```
 
+The same job fills `data/best_efforts.db` for the **Best Efforts** panel
+(power curve for rides with a power meter, grade-adjusted pace curve for
+runs; see `best_efforts.py`). It reuses each stream the aerobic analysis
+downloads; the first run per account also backfills the last 365 days
+(`EFFORTS_BACKFILL_DAYS`).
+
+## Race-day form and pace needed
+
+- **Race-Day Form** (`form_projection.py`) projects Garmin's chronic/acute
+  load from today to the morning of the next race, through the stored
+  training plan and then the last 4 weeks' average daily load. The load
+  model is refitted to Garmin's own numbers (acute τ 4.5 d, chronic τ 19.5 d).
+- **Pace needed** on the Races tab (`race_pace.py`) turns a race's cutoff
+  (the `cutoff` field, set from Claude or the tab, or "8 h cutoff" in its
+  notes) and target time into the slowest average that still finishes:
+  km/h for bike races, pace per km for road runs, grade-adjusted pace for
+  trail runs.
+
+## Morning push
+
+Opt-in per account from the dashboard footer ("Morning push"): one ntfy
+notification each morning with readiness, HRV, sleep, today's planned
+session and whether to train as planned. Install the timer once:
+
+```bash
+sudo cp deploy/systemd/trainstate-morning.{service,timer} /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now trainstate-morning.timer
+.venv/bin/python morning_summary.py --user <account> --force   # send one now and print it
+```
+
+`NTFY_SERVER` sets the default server (https://ntfy.sh); `DASHBOARD_URL`,
+if set, makes tapping the notification open the dashboard.
+
 ## Notes on the Garmin API
 
 Garmin Connect's API isn't officially documented; the `garminconnect`

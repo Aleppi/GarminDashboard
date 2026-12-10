@@ -1,4 +1,5 @@
-"""Fetch new activities and turn them into Aerobic Efficiency / Durability data.
+"""Fetch new activities and turn them into Aerobic Efficiency / Durability data
+(and power/pace curve best efforts, see best_efforts.py).
 
 Run by trainstate-aerobic.timer every 30 min (see deploy/systemd), and once
 by hand for the backfill:
@@ -30,6 +31,7 @@ load_dotenv()
 
 import aerobic_metrics as am  # noqa: E402
 import aerobic_store as store  # noqa: E402
+import best_efforts  # noqa: E402
 import garmin_client  # noqa: E402
 import users  # noqa: E402
 from garmin_client import GarminAuthRequired, GarminUnavailable, safe_call  # noqa: E402
@@ -197,6 +199,7 @@ def process_activity(username: str, client, activity: dict, zones: dict[str, dic
         time.sleep(REQUEST_PAUSE_S)
         temp_c = _weather_temp_c(client, aid)
     store.save_activity(username, aid, day, type_key, name, analysis, temp_c, am.ALGO_VERSION)
+    best_efforts.process_details(username, activity, details)  # same stream, no extra request
     return "used" if analysis.get("series") else "skipped"
 
 
@@ -298,6 +301,12 @@ def sync_user(username: str, days: Optional[int] = None, reprocess: bool = False
                 logger.warning("aerobic: %s activity %s failed: %s", username, activity.get("activityId"), exc)
         rebuild_weekly(username)
         store.save_sync_state(username, backfilled=bool(state.get("backfilled")) or lookback >= BACKFILL_DAYS)
+        try:
+            counts["efforts"] = best_efforts.sync_user(username, client, activities, DETAILS_MAX_CHART)
+        except (GarminAuthRequired, GarminUnavailable):
+            raise
+        except Exception as exc:  # noqa: BLE001 - curves are extra; aerobic data is already saved
+            logger.warning("efforts: %s sync failed: %s", username, exc)
     except (GarminAuthRequired, GarminUnavailable) as exc:
         store.save_sync_state(username, error=str(exc))
         logger.warning("aerobic: %s sync stopped: %s", username, exc)

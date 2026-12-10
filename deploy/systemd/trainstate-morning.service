@@ -1,0 +1,12 @@
+[Unit]
+Description=TrainState morning push (ntfy) for accounts that opted in
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=aleppi
+WorkingDirectory=/home/aleppi/GarminDashboard
+ExecStart=/home/aleppi/GarminDashboard/.venv/bin/python morning_summary.py
+Nice=10
+TimeoutStartSec=300

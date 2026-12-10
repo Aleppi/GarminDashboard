@@ -235,6 +235,7 @@ def mark_race_day(
     notes: str = "",
     url: str = "",
     target_time: str = "",
+    cutoff: str = "",
 ) -> dict:
     """Add or update a race (or dated goal) for this athlete. It gets a flag
     on the fitness (CTL/ATL) chart and, while it's still ahead, a card with a
@@ -282,11 +283,18 @@ def mark_race_day(
             "h:mm:ss" or "mm:ss" — used by the Races tab's splits when the
             race has a course. Separate from `goal`, which can be words
             ("Finish & enjoy").
+        cutoff: The race's overall time limit, e.g. "8 h" or "60:00:00".
+            The Races tab turns it into the slowest average that still
+            finishes: km/h for bike races, pace per km for road runs,
+            grade-adjusted pace for trail runs. (A cutoff written in
+            `notes`, like "8 h cutoff", is picked up too, but this field
+            is the reliable place for it.)
     """
     username = _current_username()
     details = {k: v for k, v in {
         "sport": sport, "location": location, "distance": distance, "elevation": elevation,
         "goal": goal, "start_time": start_time, "notes": notes, "url": url, "target_time": target_time,
+        "cutoff": cutoff,
     }.items() if v}
     details = {k: ("" if v.strip() == "" else v.strip()) for k, v in details.items()}
     try:
