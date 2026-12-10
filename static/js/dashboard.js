@@ -2825,7 +2825,7 @@
   const EFFORT_KEYS = { bike: [5, 60, 300, 1200, 3600], run: [300, 1200, 3600, 7200, 10800] };
   let effortsData = null, effortsSport = null, effortsPerKg = false, effortsFetchedAt = 0;
 
-  function fmtDur(s) {
+  function fmtEffortDur(s) {
     if (s < 60) return s + 's';
     if (s < 3600) return (s / 60) + 'min';
     return (s / 3600) + 'h';
@@ -2879,7 +2879,7 @@
       if (i < 0) return '';
       const r = recent[i], y = year[i];
       const pct = r && y && y.value ? Math.round(100 * r.value / y.value) : null;
-      return '<div class="ef-tile"><div class="l">' + fmtDur(dur) + '</div>' +
+      return '<div class="ef-tile"><div class="l">' + fmtEffortDur(dur) + '</div>' +
         '<div class="v">' + fmtEffort(sport, effortValue(sport, r && r.value)) + '</div>' +
         '<div class="d">' + (y ? 'best ' + fmtEffort(sport, effortValue(sport, y.value)) + (pct != null && pct < 100 ? ' · ' + pct + '%' : (pct === 100 ? ' · this is it' : '')) : 'none in 12 months') + '</div></div>';
     }).join('');
@@ -2900,7 +2900,7 @@
       height: 190,
       xDomain: [xs[0] - 0.1, xs[xs.length - 1] + 0.1], yDomain: [lo, hi], yTicks,
       yFmt: (v) => sport === 'bike' ? (effortsPerKg && latestWeightKg ? v.toFixed(1) : Math.round(v)) : fmtHms(1000 / v),
-      xTicks: tickDurs.map((s) => ({ x: Math.log(s), label: fmtDur(s) })),
+      xTicks: tickDurs.map((s) => ({ x: Math.log(s), label: fmtEffortDur(s) })),
       series: [
         { cls: 'gold', dots: true, dotR: 2.6, points: recent.map((p, i) => ({ x: xs[i], y: p ? effortValue(sport, p.value) : null })) },
         { cls: 'faint', dashed: true, points: year.map((p, i) => ({ x: xs[i], y: p ? effortValue(sport, p.value) : null })) },
@@ -2910,7 +2910,7 @@
         const r = recent[i], y = year[i];
         const line = (lab, p) => p ? '<span class="mc-tip-date">' + lab + ' ' + fmtEffort(sport, effortValue(sport, p.value)) + ' · ' +
           escapeHtml(p.name || 'activity') + ', ' + fmtShortDate(p.day) + (p.indoor ? ' (indoor)' : '') + '</span>' : '';
-        return '<b>' + fmtDur(g.durations[i]) + '</b>' + line('90 days:', r) + line('12 months:', y);
+        return '<b>' + fmtEffortDur(g.durations[i]) + '</b>' + line('90 days:', r) + line('12 months:', y);
       },
     });
     $('effortsNote').innerHTML = '<span class="ef-key"><i class="vc-swatch gold"></i>Last 90 days</span> <span class="ef-key"><i class="vc-swatch faint"></i>Last 12 months</span> ' +
