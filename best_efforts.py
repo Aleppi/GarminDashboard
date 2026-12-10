@@ -19,9 +19,10 @@ import logging
 import os
 import sqlite3
 import time
+from contextlib import contextmanager
 from datetime import date, timedelta
 from pathlib import Path
-from typing import Any, Iterable, Optional
+from typing import Any, Iterable, Iterator, Optional
 
 import aerobic_metrics as am
 
@@ -58,13 +59,26 @@ def db_path() -> str:
     return str(Path(os.getenv("EFFORTS_DB", "./data/best_efforts.db")).expanduser())
 
 
-def _connect() -> sqlite3.Connection:
+_schema_ready: set[str] = set()
+
+
+@contextmanager
+def _connect() -> Iterator[sqlite3.Connection]:
+    """Commit on success and always close: the sync timer and a manual run
+    can overlap, and a connection left open for the garbage collector can
+    keep the other process waiting on the lock."""
     path = db_path()
     Path(path).parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path, timeout=10)
+    conn = sqlite3.connect(path, timeout=60)
     conn.row_factory = sqlite3.Row
-    conn.executescript(_SCHEMA)
-    return conn
+    try:
+        if path not in _schema_ready:
+            conn.executescript(_SCHEMA)
+            _schema_ready.add(path)
+        yield conn
+        conn.commit()
+    finally:
+        conn.close()
 
 
 # ---------------------------------------------------------------- compute --
@@ -201,13 +215,20 @@ def sync_user(username: str, client, activities: list[dict], details_max_chart: 
             counts["cached"] += 1
             continue
         if not wants(activity):
-            save(username, activity, {}, "skipped")
+            try:
+                save(username, activity, {}, "skipped")
+            except sqlite3.OperationalError:
+                pass  # recorded next run
             continue
         details = client.get_activity_details(aid, maxchart=details_max_chart)
         if not details:
             counts["failed"] += 1
             continue  # retried next run
-        counts[process_details(username, activity, details)] += 1
+        try:
+            counts[process_details(username, activity, details)] += 1
+        except sqlite3.OperationalError as exc:  # e.g. locked by an overlapping run: retried next time
+            logger.warning("efforts: %s activity %s not saved: %s", username, aid, exc)
+            counts["failed"] += 1
         time.sleep(REQUEST_PAUSE_S)
     _mark_synced(username, backfill or _backfilled(username))
     return counts
