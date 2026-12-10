@@ -225,3 +225,25 @@ class MorningTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class RaceResultTests(unittest.TestCase):
+    def test_fill_results_prefers_multisport_and_keeps_manual_times(self):
+        import race_days
+        with tempfile.TemporaryDirectory() as tmp:
+            os.environ["RACE_DAYS_DB"] = os.path.join(tmp, "r.db")
+            try:
+                race_days.mark_race_day("u", "2026-08-15", "Tri")
+                race_days.mark_race_day("u", "2026-09-01", "Run", result_time="3:59:59")
+                race_days.mark_race_day("u", "2027-01-01", "Future")
+                acts = [
+                    {"startTimeLocal": "2026-08-15 06:00:00", "activityType": {"typeKey": "walking"}, "distance": 300000, "duration": 99},
+                    {"startTimeLocal": "2026-08-15 07:00:00", "activityType": {"typeKey": "multi_sport"}, "distance": 226000,
+                     "duration": 40000, "elapsedDuration": 40577},
+                    {"startTimeLocal": "2026-09-01 09:00:00", "activityType": {"typeKey": "running"}, "distance": 42000, "duration": 15000},
+                ]
+                self.assertEqual(race_days.fill_results("u", acts, "2026-12-10"), 1)
+                by = {r["date"]: r["result_time"] for r in race_days.get_race_days("u")}
+                self.assertEqual(by, {"2026-08-15": "11:16:17", "2026-09-01": "3:59:59", "2027-01-01": None})
+            finally:
+                del os.environ["RACE_DAYS_DB"]

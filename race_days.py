@@ -29,7 +29,7 @@ STATUSES = ("confirmed", "tentative")
 # "~30 km", "106 km", "1,500 m D+", "08:30" all read better verbatim than
 # forced into numbers, and they come from a chat, not a form.
 DETAIL_FIELDS = ("sport", "location", "distance", "elevation", "goal", "start_time", "notes", "url", "target_time",
-                 "cutoff")
+                 "cutoff", "result_time")
 
 _COLUMNS: dict[str, str] = {
     "kind": "TEXT NOT NULL DEFAULT 'race'",
@@ -169,3 +169,38 @@ def races_overview(username: str, today: str, include_profile: bool = True) -> d
             past.append(entry)
     past.reverse()
     return {"today": today, "upcoming": upcoming, "past": past[:PAST_RACES_SHOWN]}
+
+
+def race_activity(activities: list[dict], race_date: str) -> Optional[dict]:
+    """The Garmin activity that was the race: that day's multisport
+    activity if there is one, else its longest (by distance, then time)."""
+    day = [a for a in activities if (a.get("startTimeLocal") or "")[:10] == race_date]
+    if not day:
+        return None
+    multi = [a for a in day if ((a.get("activityType") or {}).get("typeKey") or "") == "multi_sport"]
+    pool = multi or day
+    return max(pool, key=lambda a: (a.get("distance") or 0, a.get("duration") or 0))
+
+
+def fmt_result(seconds: float) -> str:
+    s = int(round(seconds))
+    h, rem = divmod(s, 3600)
+    m, sec = divmod(rem, 60)
+    return f"{h}:{m:02d}:{sec:02d}" if h else f"{m}:{sec:02d}"
+
+
+def fill_results(username: str, activities: list[dict], today: str) -> int:
+    """Give past races with no finish time the elapsed time of that day's
+    race activity. Only fills blanks, so a time set by hand (or from Claude)
+    is never overwritten. Returns how many were filled."""
+    filled = 0
+    for r in get_race_days(username):
+        if r["kind"] != "race" or r["date"] >= today or r.get("result_time"):
+            continue
+        a = race_activity(activities, r["date"])
+        secs = (a or {}).get("elapsedDuration") or (a or {}).get("duration")
+        if isinstance(secs, (int, float)) and secs > 0:
+            mark_race_day(username, r["date"], result_time=fmt_result(secs))
+            filled += 1
+    return filled
+

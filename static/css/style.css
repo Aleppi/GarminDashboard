@@ -799,12 +799,13 @@
   .race-past-panel{margin-top:20px;animation-delay:.2s;}
   .race-past{list-style:none;margin:0;padding:0;}
   .race-past li{
-    display:grid;grid-template-columns:150px 1fr auto;gap:12px;align-items:baseline;
+    display:grid;grid-template-columns:150px 1fr auto auto;gap:12px;align-items:baseline;
     padding:9px 0;border-bottom:1px solid var(--line);font-size:13.5px;
   }
   .race-past li:last-child{border-bottom:none;}
   .race-past-date{font-family:var(--font-mono);font-size:12px;color:var(--ink-dim);}
   .race-past-name{color:var(--ink);}
+  .race-past-time{font-family:var(--font-mono);font-size:13px;color:var(--gold);text-align:right;}
   .race-past-ago{font-family:var(--font-mono);font-size:11.5px;color:var(--ink-faint);}
   .race-howto{font-size:12px;color:var(--ink-faint);margin:18px 2px 0;line-height:1.5;}
 
@@ -820,7 +821,7 @@
     .race-tick.odd{display:none;}
     .race-marker-label{max-width:118px;font-size:10.5px;}
     .race-marker-label b{font-size:11.5px;}
-    .race-past li{grid-template-columns:1fr auto;row-gap:2px;}
+    .race-past li{grid-template-columns:1fr auto auto;row-gap:2px;}
     .race-past-date{grid-column:1 / -1;}
   }
 

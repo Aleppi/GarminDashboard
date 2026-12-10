@@ -2416,6 +2416,7 @@
     $('racePast').innerHTML = past.map((r) =>
       '<li><span class="race-past-date">' + escapeHtml(fmtRaceDate(r)) + '</span>' +
       '<span class="race-past-name">' + escapeHtml(r.name || 'Race') + '</span>' +
+      '<span class="race-past-time">' + escapeHtml(r.result_time || '') + '</span>' +
       '<span class="race-past-ago">' + fmtAgoDays(-daysUntil(r.date)) + '</span></li>').join('');
 
     hydrateCourses();

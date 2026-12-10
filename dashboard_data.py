@@ -3382,6 +3382,14 @@ def get_dashboard_payload(client, username: Optional[str] = None) -> dict:
         # the load-balance/recovery auto-suggestion.
         next_waypoint = build_next_waypoint(training_load, readiness_entries, activities)
 
+    if username is not None and history:
+        try:
+            import race_days as race_days_module
+
+            race_days_module.fill_results(username, history, today)
+        except Exception:  # noqa: BLE001 - finish times are a nicety
+            logger.exception("filling race results failed")
+
     if username is not None:
         # "How did it feel?" notes carry the injury/fatigue context Garmin's
         # own numbers can't — attach them wherever an activity shows up so

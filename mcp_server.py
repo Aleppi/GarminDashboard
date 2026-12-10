@@ -236,6 +236,7 @@ def mark_race_day(
     url: str = "",
     target_time: str = "",
     cutoff: str = "",
+    result_time: str = "",
 ) -> dict:
     """Add or update a race (or dated goal) for this athlete. It gets a flag
     on the fitness (CTL/ATL) chart and, while it's still ahead, a card with a
@@ -289,12 +290,16 @@ def mark_race_day(
             grade-adjusted pace for trail runs. (A cutoff written in
             `notes`, like "8 h cutoff", is picked up too, but this field
             is the reliable place for it.)
+        result_time: Finish time of a race already run, e.g. "11:16:16".
+            Filled in automatically from that day's Garmin activity once
+            the race is past (multisport activity, else the longest), so
+            only set it to correct that (e.g. the official chip time).
     """
     username = _current_username()
     details = {k: v for k, v in {
         "sport": sport, "location": location, "distance": distance, "elevation": elevation,
         "goal": goal, "start_time": start_time, "notes": notes, "url": url, "target_time": target_time,
-        "cutoff": cutoff,
+        "cutoff": cutoff, "result_time": result_time,
     }.items() if v}
     details = {k: ("" if v.strip() == "" else v.strip()) for k, v in details.items()}
     try:
