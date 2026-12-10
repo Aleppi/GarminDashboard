@@ -3007,7 +3007,7 @@
       rows.push('<div class="rp-row"><span class="rp-lab">For ' + fmtHms(rp.target.seconds) + '</span><span class="rp-val">' + fmtPaceLine(rp, rp.target) + '</span></div>');
     }
     const note = rp && rp.mode === 'trail'
-      ? 'GAP: the flat pace that takes the same effort, over ' + rp.flat_equivalent_km + ' flat-equivalent km' + (rp.basis === 'profile' ? ' (from the course profile)' : ' (climb assumed at 10% grades; attach a course to refine)') + '. Includes aid-station time.'
+      ? 'GAP: the flat pace that takes the same effort, over ' + rp.flat_equivalent_km + ' flat-equivalent km' + (rp.basis === 'profile' ? ' (from the course profile)' : ' (climb assumed at 16% grades; attach a course to refine)') + '. Includes aid-station time.'
       : (rp ? 'Total elapsed time, stops included.' : '');
     // Offer a cutoff box only where a pace could come of it (a distance is known).
     const cutoffForm = (!rp || !rp.cutoff) && (rp || r.distance || r.course)

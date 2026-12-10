@@ -27,7 +27,7 @@ CUTOFF_TEXT_RE = (
     # "cutoff 8 h", "cut-off of 8:30", "cutoff time 60 hours", "time limit 8 h"
     re.compile(r"(?:cut-?\s?off|time\s+limit)(?:\s+(?:time|of|is|at))*[\s:]*(\d+(?::\d{2}){1,2}|\d+(?:[.,]\d+)?\s*(?:h|hrs?|hours?))", re.I),
 )
-ASSUMED_TRAIL_GRADE = 0.10
+ASSUMED_TRAIL_GRADE = 0.16  # fitted to Garmin GAP on real hilly trail runs (Dec 2026); 0.10 underestimated
 TRAIL_GAIN_PER_KM = 15  # a "running" race with more climb per km than this is paced as a trail race
 
 
