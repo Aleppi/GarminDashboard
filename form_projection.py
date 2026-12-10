@@ -18,8 +18,11 @@ Future days take their load from:
   - the stored training plan, while it has sessions: each planned session
     is turned into a load from its stated duration (or distance) and the
     athlete's own recent load per hour for that sport;
-  - after the plan ends (or with no plan), the athlete's average daily load
-    over the last 4 weeks, i.e. "if you keep training as you have been".
+  - after the plan ends (or with no plan): a ramp from the plan's final
+    level (no plan: the last 4 weeks' average) back to the usual load
+    (last 90 days' average) over 3 weeks, then a 10-day taper. A second
+    "hold" projection keeps the plan's final level instead, so the panel
+    shows a range rather than one confident line.
 Race day itself gets no load: the projection is for race morning.
 """
 
@@ -43,6 +46,10 @@ RATE_HISTORY_DAYS = 90       # load-per-hour per sport is learned from this far 
 FILLER_DAYS = 28             # "keep training as you have been" = this window's daily average
 MAX_PROJECTION_DAYS = 365
 DEFAULT_SESSION_S = 45 * 60
+PLAN_LEVEL_DAYS = 14         # the plan's "final level" = its last two weeks' average daily load
+RAMP_DAYS = 21               # after the plan: back to your usual load over three weeks
+TAPER_DAYS = 10              # ... then taper the last ten days before the race
+TAPER_FACTOR = 0.6           # at 60% of that load
 
 # Effort words in a planned session's text, as a multiple of that sport's
 # average load per hour (which already mixes easy and hard sessions).
@@ -192,6 +199,11 @@ def daily_loads(activities: list[dict]) -> dict[str, float]:
     return out
 
 
+def _avg_daily(loads: dict[str, float], start: date, end: date) -> float:
+    days = (end - start).days + 1
+    return sum(v for d, v in loads.items() if start.isoformat() <= d <= end.isoformat()) / days if days > 0 else 0.0
+
+
 def project(
     ctl: float,
     atl: float,
@@ -199,14 +211,23 @@ def project(
     race_day: date,
     activities: list[dict],
     plan_sessions: Optional[list[dict]] = None,
+    scenario: str = "build",
 ) -> dict:
     """Day-by-day CTL/ATL/TSB from tomorrow to race morning. `ctl`/`atl`
     are Garmin's values for today (which already include today's
-    activities)."""
+    activities).
+
+    Planned days use the plan. Days after the plan ends (or every day,
+    with no plan) depend on `scenario`:
+      - "build": from the plan's final level (no plan: the last 4 weeks'
+        average) back up to your usual load (last 90 days' average) over
+        RAMP_DAYS, then a TAPER_DAYS taper at TAPER_FACTOR of that load;
+      - "hold": stay at the plan's final level, no taper."""
     rates = learn_rates(activities, today)
     loads = daily_loads(activities)
-    filler_start = today - timedelta(days=FILLER_DAYS - 1)
-    filler = sum(v for d, v in loads.items() if filler_start.isoformat() <= d <= today.isoformat()) / FILLER_DAYS
+    recent = _avg_daily(loads, today - timedelta(days=FILLER_DAYS - 1), today)
+    first_day = min((date.fromisoformat(d) for d in loads), default=today)
+    usual = _avg_daily(loads, max(first_day, today - timedelta(days=RATE_HISTORY_DAYS - 1)), today)
 
     planned: dict[str, list[dict]] = {}
     for s in plan_sessions or []:
@@ -215,18 +236,39 @@ def project(
             planned.setdefault(d, []).append(s)
     plan_until = max(planned) if planned else None
 
+    def plan_load(ds: str) -> float:
+        return sum(estimate_session_load(s, rates) for s in planned.get(ds, []))
+
+    if plan_until:
+        end = date.fromisoformat(plan_until)
+        span = [end - timedelta(days=k) for k in range(PLAN_LEVEL_DAYS) if end - timedelta(days=k) > today]
+        start_level = sum(plan_load(d.isoformat()) for d in span) / len(span) if span else recent
+        gap_start = end + timedelta(days=1)
+    else:
+        start_level = recent
+        gap_start = today + timedelta(days=1)
+
     series = []
     c, a = float(ctl), float(atl)
     days = min((race_day - today).days, MAX_PROJECTION_DAYS)
     for i in range(1, days + 1):
         d = today + timedelta(days=i)
         ds = d.isoformat()
+        to_race = (race_day - d).days
         if d >= race_day:
             load, source = 0.0, "race"
         elif plan_until and ds <= plan_until:
-            load, source = sum(estimate_session_load(s, rates) for s in planned.get(ds, [])), "plan"
+            load, source = plan_load(ds), "plan"
+        elif scenario == "hold":
+            load, source = start_level, "hold"
         else:
-            load, source = filler, "average"
+            k = (d - gap_start).days + 1
+            frac = min(1.0, k / RAMP_DAYS)
+            load = start_level + (usual - start_level) * frac
+            source = "ramp" if frac < 1 else "usual"
+            if to_race <= TAPER_DAYS:
+                load *= TAPER_FACTOR
+                source = "taper"
         c = c * CTL_DECAY + CTL_GAIN * load
         a = a * ATL_DECAY + ATL_GAIN * load
         series.append({"date": ds, "ctl": round(c), "atl": round(a), "tsb": round(c - a),
@@ -235,9 +277,10 @@ def project(
     return {
         "series": series,
         "plan_until": min(plan_until, (race_day - timedelta(days=1)).isoformat()) if plan_until else None,
-        "filler_daily_load": round(filler),
+        "start_daily_load": round(start_level),
+        "usual_daily_load": round(usual),
         "uses_plan": bool(plan_until),
-        "uses_average": any(p["source"] == "average" for p in series),
+        "after_plan": any(p["source"] not in ("plan", "race") for p in series),
     }
 
 
@@ -250,9 +293,9 @@ def form_verdict(ctl: Optional[float], atl: Optional[float]) -> Optional[dict]:
     if ratio < 0.7:
         key, text = "detrained", "Very fresh: so rested that fitness is starting to slip"
     elif ratio <= 0.95:
-        key, text = "fresh", "Fresh: tapered and race-ready"
+        key, text = "fresh", "Fresh: race-ready"
     elif ratio <= 1.15:
-        key, text = "neutral", "Neutral: no real taper yet"
+        key, text = "neutral", "Neutral: not much fresher than in training"
     else:
         key, text = "fatigued", "Carrying fatigue into the race"
     return {"key": key, "text": text, "acwr": round(ratio, 2)}
@@ -281,6 +324,15 @@ def build_race_form(
     if not proj["series"]:
         return None
     morning = proj["series"][-1]
+    # Second line: only when there's a plan that stops before the race,
+    # i.e. what happens if you just keep doing what the plan ends with.
+    hold = None
+    if proj["uses_plan"] and proj["after_plan"]:
+        h = project(ctl, atl, today, race_day, activities, sessions, scenario="hold")
+        hm = h["series"][-1]
+        hold = {"series": [{k: p[k] for k in ("date", "ctl", "atl", "tsb")} for p in h["series"]],
+                "race_morning": {k: hm[k] for k in ("ctl", "atl", "tsb")},
+                "verdict": form_verdict(hm["ctl"], hm["atl"])}
     return {
         "race_name": race.get("name") or "Next race",
         "race_date": race["date"],
@@ -289,5 +341,6 @@ def build_race_form(
         "today": {"ctl": round(ctl), "atl": round(atl), "tsb": round(ctl - atl)},
         "race_morning": {k: morning[k] for k in ("ctl", "atl", "tsb")},
         "verdict": form_verdict(morning["ctl"], morning["atl"]),
+        "hold": hold,
         **proj,
     }

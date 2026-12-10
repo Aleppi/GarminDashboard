@@ -66,9 +66,25 @@ class FormProjectionTests(unittest.TestCase):
         acts = [act(TODAY - timedelta(days=i), load=70) for i in range(28)]
         out = fp.build_race_form(490, 490, TODAY, {"name": "R", "date": (TODAY + timedelta(days=30)).isoformat()}, acts, None)
         self.assertFalse(out["uses_plan"])
-        self.assertEqual(out["filler_daily_load"], 70)
-        # Steady training at the same load: stays near where it is.
-        self.assertAlmostEqual(out["race_morning"]["ctl"], 490, delta=25)
+        self.assertIsNone(out["hold"])
+        self.assertEqual(out["start_daily_load"], 70)
+        self.assertEqual(out["usual_daily_load"], 70)  # history only 28 days long: averaged over those
+        # Steady training then a 10-day taper: a little fitness lost, fresh on race morning.
+        self.assertGreater(out["race_morning"]["tsb"], 0)
+        self.assertTrue(380 < out["race_morning"]["ctl"] < 490)
+        self.assertEqual(out["series"][-2]["source"], "taper")
+
+    def test_short_plan_ramps_back_and_offers_hold_line(self):
+        acts = [act(TODAY - timedelta(days=i), load=80) for i in range(90)]
+        plan = [{"date": (TODAY + timedelta(days=i)).isoformat(), "session": "Easy walk-run 20 min",
+                 "activity_type": "running"} for i in range(1, 21)]
+        out = fp.build_race_form(560, 560, TODAY, {"name": "R", "date": (TODAY + timedelta(days=60)).isoformat()},
+                                 acts, {"sessions": plan})
+        loads = [p["load"] for p in out["series"] if p["source"] in ("ramp", "usual")]
+        self.assertEqual(loads, sorted(loads))  # a ramp, no cliff
+        self.assertLess(loads[0], 0.3 * out["usual_daily_load"])
+        self.assertIsNotNone(out["hold"])
+        self.assertLess(out["hold"]["race_morning"]["ctl"], out["race_morning"]["ctl"])
 
     def test_past_or_today_race_gives_nothing(self):
         self.assertIsNone(fp.build_race_form(500, 500, TODAY, {"date": TODAY.isoformat()}, [], None))

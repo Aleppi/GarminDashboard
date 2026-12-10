@@ -2756,10 +2756,11 @@
 
     const pts = [{ date: isoDate(new Date()), ctl: t.ctl, atl: t.atl, tsb: t.tsb, source: 'today' }].concat(rf.series);
     const xs = pts.map((p) => parseLocalDate(p.date).getTime());
-    const all = pts.flatMap((p) => [p.ctl, p.atl]);
+    const hold = rf.hold ? [{ ctl: t.ctl, atl: t.atl, tsb: t.tsb }].concat(rf.hold.series) : null;
+    const all = pts.flatMap((p) => [p.ctl, p.atl]).concat(hold ? hold.map((p) => p.ctl) : []);
     const lo = Math.max(0, Math.floor(Math.min.apply(null, all) * 0.9 / 50) * 50), hi = Math.ceil(Math.max.apply(null, all) * 1.05 / 50) * 50;
     const plot = $('rfPlot');
-    const planEnd = rf.uses_plan && rf.uses_average && rf.plan_until ? parseLocalDate(rf.plan_until).getTime() : null;
+    const planEnd = rf.uses_plan && rf.after_plan && rf.plan_until ? parseLocalDate(rf.plan_until).getTime() : null;
     drawVitalChart(plot, {
       height: 170,
       xDomain: [xs[0], xs[xs.length - 1]], yDomain: [lo, hi], yTicks: [lo, hi],
@@ -2768,19 +2769,37 @@
       series: [
         { cls: 'gold', points: pts.map((p, i) => ({ x: xs[i], y: p.ctl })), lastDot: true },
         { cls: 'teal', dashed: true, points: pts.map((p, i) => ({ x: xs[i], y: p.atl })) },
-      ],
+      ].concat(hold ? [{ cls: 'faint', dashed: true, points: hold.map((p, i) => ({ x: xs[i], y: p.ctl })) }] : []),
       tip: (i) => {
         const p = pts[i];
-        const src = { today: 'today (Garmin)', plan: 'planned load ≈ ' + p.load, average: 'recent average ≈ ' + p.load, race: 'race morning' }[p.source] || '';
+        const src = { today: 'today (Garmin)', plan: 'planned ≈ ' + p.load + ' load', ramp: 'building back ≈ ' + p.load,
+          usual: 'usual load ≈ ' + p.load, taper: 'taper ≈ ' + p.load, race: 'race morning' }[p.source] || '';
+        const h = hold && hold[i] && p.source !== 'plan' && p.source !== 'today'
+          ? '<span class="mc-tip-date">plan level only: CTL ' + hold[i].ctl + ' · TSB ' + signed(hold[i].tsb) + '</span>' : '';
         return '<b>CTL ' + p.ctl + '</b> · ATL ' + p.atl + ' · TSB ' + signed(p.tsb) +
-          '<span class="mc-tip-date">' + fmtShortDate(p.date) + (src ? ' · ' + src : '') + '</span>';
+          '<span class="mc-tip-date">' + fmtShortDate(p.date) + (src ? ' · ' + src : '') + '</span>' + h;
       },
     });
+    const fitnessChange = (ctl) => {
+      const pct = Math.round(100 * (ctl - t.ctl) / (t.ctl || 1));
+      return pct === 0 ? 'same fitness as today' : (pct < 0 ? 'fitness ' + (-pct) + '% below today' : 'fitness ' + pct + '% above today');
+    };
+    const legend = '<span class="ef-key"><i class="vc-swatch gold"></i>CTL</span><span class="ef-key"><i class="vc-swatch teal dashed"></i>ATL</span>' +
+      (hold ? '<span class="ef-key"><i class="vc-swatch faint dashed"></i>CTL at plan level only</span>' : '');
     const parts = [];
-    if (rf.uses_plan) parts.push('Uses your training plan' + (rf.uses_average ? ' until ' + fmtShortDate(rf.plan_until) + ', then your last-4-weeks average (≈' + rf.filler_daily_load + ' load a day)' : '') + '.');
-    else parts.push('No training plan to go on, so it assumes you keep training like the last 4 weeks (≈' + rf.filler_daily_load + ' load a day).');
-    parts.push('An estimate: Garmin’s load model refitted to its own numbers, with each planned session’s load guessed from its length and your recent load per hour.');
-    $('rfNote').textContent = parts.join(' ');
+    if (rf.uses_plan && !rf.after_plan) {
+      parts.push('Follows your training plan all the way to race day (' + fitnessChange(m.ctl) + ').');
+    } else {
+      parts.push((rf.uses_plan ? 'Follows your plan until ' + fmtShortDate(rf.plan_until) + ', then builds back from its final level (≈' + rf.start_daily_load + ' load a day)'
+        : 'No training plan, so it builds from your last 4 weeks (≈' + rf.start_daily_load + ' load a day)') +
+        ' to your usual ≈' + rf.usual_daily_load + ' a day over 3 weeks, then tapers the last 10 days: ' + fitnessChange(m.ctl) + '.');
+      if (rf.hold) {
+        const hm = rf.hold.race_morning;
+        parts.push('Staying at the plan’s final level instead: CTL ' + hm.ctl + ', TSB ' + signed(hm.tsb) + ' (' + fitnessChange(hm.ctl) + ').');
+      }
+    }
+    parts.push('An estimate: Garmin’s load model refitted to its own numbers, each planned session’s load guessed from its length and your recent load per hour.');
+    $('rfNote').innerHTML = '<span class="rf-legend">' + legend + '</span>' + escapeHtml(parts.join(' '));
   }
 
   // --------------------------------------------------- intensity balance --
@@ -2881,7 +2900,7 @@
       const pct = r && y && y.value ? Math.round(100 * r.value / y.value) : null;
       return '<div class="ef-tile"><div class="l">' + fmtEffortDur(dur) + '</div>' +
         '<div class="v">' + fmtEffort(sport, effortValue(sport, r && r.value)) + '</div>' +
-        '<div class="d">' + (y ? 'best ' + fmtEffort(sport, effortValue(sport, y.value)) + (pct != null && pct < 100 ? ' · ' + pct + '%' : (pct === 100 ? ' · this is it' : '')) : 'none in 12 months') + '</div></div>';
+        '<div class="d">' + (y ? 'best ' + fmtEffort(sport, effortValue(sport, y.value)) + (pct != null ? ' · ' + pct + '% of max' : '') : 'none in 12 months') + '</div></div>';
     }).join('');
 
     const xs = g.durations.map((s) => Math.log(s));
